@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public non-PII profile and leaderboard metrics for a learner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarColor": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "lastActiveDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "testsCompleted": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "totalCorrect": { "type": "integer" },
+        "bestScorePercent": { "type": "integer" },
+        "showOnLeaderboard": { "type": "boolean" },
+        "badges": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "avatarColor", "xp", "level", "streakDays", "lastActiveDate", "testsCompleted", "totalQuestions", "totalCorrect", "bestScorePercent", "showOnLeaderboard", "badges", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user data including email, bookmarks, mastered topics, and daily tasks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 0, "maxLength": 150 },
+        "favorites": { "type": "array" },
+        "recentIds": { "type": "array" },
+        "masteredTopics": { "type": "array" },
+        "dailyTasksDone": { "type": "array" },
+        "dailyTaskDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "favorites", "recentIds", "masteredTopics", "dailyTasksDone", "dailyTaskDate", "createdAt", "updatedAt"]
+    },
+    "TestAttempt": {
+      "title": "TestAttempt",
+      "description": "Completed test attempt summary for analytics and history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subject": { "type": "string", "enum": ["ona_tili", "tarix", "ingliz_tili", "sat"] },
+        "score": { "type": "integer" },
+        "total": { "type": "integer" },
+        "percent": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "quizId", "quizTitle", "subject", "score", "total", "percent", "xpEarned", "durationSeconds", "completedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Test module metadata for Ona tili, Tarix, Ingliz tili, or SAT.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subject": { "type": "string", "enum": ["ona_tili", "tarix", "ingliz_tili", "sat"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "level": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "durationMinutes": { "type": "integer" },
+        "questionCount": { "type": "integer" },
+        "isSample": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "category", "level", "description", "durationMinutes", "questionCount", "isSample", "isPublished", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Individual question inside a Quiz subcollection.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "passage": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "order": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quizId", "prompt", "passage", "options", "correctIndex", "explanation", "topic", "order", "isPublished", "createdAt"]
+    },
+    "DailyQuestion": {
+      "title": "DailyQuestion",
+      "description": "Daily featured question for Ona tili or Tarix.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string", "enum": ["ona_tili", "tarix"] },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "dateLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "prompt", "options", "correctIndex", "explanation", "dateLabel", "isPublished", "updatedAt"]
+    },
+    "HistoryBook": {
+      "title": "HistoryBook",
+      "description": "PDF textbook or scholarly book in the History library.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gradeOrLevel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "coverUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "pdfUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "pagesCount": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "author", "gradeOrLevel", "category", "description", "coverUrl", "pdfUrl", "pagesCount", "isPublished", "createdAt"]
+    },
+    "HistoryFact": {
+      "title": "HistoryFact",
+      "description": "Historical figures, dates, and events reference entry.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["shaxs", "sana", "voqea"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "period": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "period", "summary", "region", "isPublished", "createdAt"]
+    },
+    "HtmlGame": {
+      "title": "HtmlGame",
+      "description": "Sandboxed HTML5 game uploaded via Admin Panel.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "coverUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "entryUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "playsCount": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "coverUrl", "entryUrl", "playsCount", "isPublished", "createdAt", "updatedAt"]
+    },
+    "ChessMatchStat": {
+      "title": "ChessMatchStat",
+      "description": "Recorded chess match summary for statistics.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["local_2p", "online_room"] },
+        "winner": { "type": "string", "enum": ["oq", "qora", "durang"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "movesCount": { "type": "integer" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mode", "winner", "reason", "movesCount", "userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/usersPublic/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public leaderboard and profile card data without PII."
+    },
+    "/usersPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user account data and preferences."
+    },
+    "/testAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/TestAttempt" },
+      "description": "User test completion records."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Published and draft tests across subjects."
+    },
+    "/quizzes/{quizId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Questions belonging to a parent quiz."
+    },
+    "/dailyQuestions/{docId}": {
+      "schema": { "$ref": "#/entities/DailyQuestion" },
+      "description": "Daily featured questions for Ona tili and Tarix."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/HistoryBook" },
+      "description": "History PDF library catalog."
+    },
+    "/historyFacts/{factId}": {
+      "schema": { "$ref": "#/entities/HistoryFact" },
+      "description": "Historical persons, dates, and events."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/HtmlGame" },
+      "description": "Custom HTML5 games hosted in sandboxed iframes."
+    },
+    "/chessStats/{statId}": {
+      "schema": { "$ref": "#/entities/ChessMatchStat" },
+      "description": "Chess match outcomes for player and admin statistics."
+    }
+  }
+}

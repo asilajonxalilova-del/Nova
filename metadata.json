@@ -1,0 +1,8 @@
+{
+  "name": "NOVA — Bilim sari yangi olam!",
+  "description": "O'zbekistonning zamonaviy raqamli bilim va ta'lim platformasi: Ona tili, Tarix, Ingliz tili, Shaxmat, HTML o'yinlar, PDF kutubxona va sun'iy intellekt yordamchisi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
