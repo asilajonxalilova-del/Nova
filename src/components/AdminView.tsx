@@ -6,6 +6,7 @@ import {
   Gamepad2,
   Lock,
   Plus,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -65,6 +66,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [usersList, setUsersList] = useState<UserPublicProfile[]>([]);
   const [chessStats, setChessStats] = useState<ChessStatRecord[]>([]);
+  const [tgStatus, setTgStatus] = useState<{
+    configured: boolean;
+    botUsername?: string | null;
+    webhookUrl?: string | null;
+    webAppUrl?: string | null;
+  } | null>(null);
+  const [tgSyncing, setTgSyncing] = useState(false);
 
   // Quiz & Question state
   const [qTitle, setQTitle] = useState('');
@@ -133,6 +141,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
         .catch(() => {});
       adminFetchChessStats()
         .then(setChessStats)
+        .catch(() => {});
+      fetch('/api/telegram/status')
+        .then((r) => r.json())
+        .then(setTgStatus)
         .catch(() => {});
     }
   }, [isFirebaseAdmin, adminToken]);
@@ -231,6 +243,36 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setStatusMsg("Barcha namunaviy testlar, kitoblar, faktlar va o'yinlar Firestore'ga yuklandi.");
     } catch {
       setStatusMsg("Ma'lumotlarni yuklashda xatolik yuz berdi.");
+    }
+  };
+
+  const handleSyncTelegramBot = async () => {
+    if (!adminToken || tgSyncing) return;
+    setTgSyncing(true);
+    setStatusMsg('Telegram Bot webhook va Mini App menyusi sozlanmoqda...');
+    try {
+      const res = await fetch('/api/telegram/sync-webhook', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg(data.error || 'Telegram webhookni ulashda xatolik.');
+      } else {
+        setTgStatus({
+          configured: true,
+          botUsername: data.botUsername,
+          webhookUrl: data.webhookUrl,
+          webAppUrl: data.webAppUrl,
+        });
+        setStatusMsg(
+          `Telegram Bot (${data.botUsername || 'NOVA'}) muvaffaqiyatli ulandi va Mini App menyusi faollashtirildi.`
+        );
+      }
+    } catch {
+      setStatusMsg("Telegram serveri bilan bog'lanishda xatolik.");
+    } finally {
+      setTgSyncing(false);
     }
   };
 
@@ -552,6 +594,36 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <p className="text-xs text-slate-500">Faol foydalanuvchilar</p>
               <p className="text-2xl font-bold mt-1 tabular-nums">{usersList.length}</p>
             </div>
+          </div>
+
+          <div className="p-6 rounded-2xl border border-sky-200/80 dark:border-sky-900/60 bg-white dark:bg-slate-900 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Send className="w-4 h-4 text-[#0284C7]" />
+                  Telegram Bot va Mini App integratsiyasi
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {tgStatus?.configured
+                    ? `Bot ulangan: ${tgStatus.botUsername || 'NOVA Bot'}${tgStatus.webhookUrl ? ` · Webhook faol` : ' · Webhook hali ulanmagan'}`
+                    : "Server muhitida TELEGRAM_BOT_TOKEN kiritilgach, bir bosish bilan webhook va Mini App menyusini ulang."}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={tgSyncing}
+                onClick={handleSyncTelegramBot}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {tgSyncing ? 'Ulanmoqda...' : 'Webhook va Mini Appni ulash'}
+              </button>
+            </div>
+            <ol className="text-xs text-slate-600 dark:text-slate-300 space-y-1 list-decimal list-inside leading-relaxed">
+              <li>Telegram’da <b>@BotFather</b> orqali <code>/newbot</code> buyrugʻi bilan bot yarating va bot tokenini oling.</li>
+              <li>Tokenni server muhiti (AI Studio Secrets yoki Vercel Environment Variables) boʻlimiga <code>TELEGRAM_BOT_TOKEN</code> nomi bilan saqlang.</li>
+              <li>Yuqoridagi tugmani bosing — bot buyruqlari, <b>NOVA</b> Mini App menyu tugmasi va AI Ustoz avtomatik faollashadi.</li>
+            </ol>
           </div>
 
           <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">

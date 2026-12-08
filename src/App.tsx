@@ -24,6 +24,12 @@ import {
 } from './data/seedContent';
 import { ADMIN_PRIMARY_EMAIL, auth, googleProvider, testFirestoreConnection } from './lib/firebase';
 import {
+  applyTelegramThemeColors,
+  getInitialSectionFromUrl,
+  getTelegramWebApp,
+  initTelegramWebApp,
+} from './lib/telegram';
+import {
   fetchBooks,
   fetchDailyQuestions,
   fetchGames,
@@ -78,8 +84,11 @@ const GUEST_PRIVATE: UserPrivateProfile = {
 };
 
 export function NovaApp() {
-  const [activeSection, setActiveSection] = useState<NavSection>('bosh_sahifa');
+  const [activeSection, setActiveSection] = useState<NavSection>(
+    () => getInitialSectionFromUrl() ?? 'bosh_sahifa'
+  );
   const [darkMode, setDarkMode] = useState(false);
+  const [telegramName, setTelegramName] = useState<string | null>(null);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublicProfile>(GUEST_PUBLIC);
@@ -122,8 +131,65 @@ export function NovaApp() {
   ]);
 
   useEffect(() => {
+    const tgInfo = initTelegramWebApp();
+    if (tgInfo.isMiniApp) {
+      if (tgInfo.userDisplayName) {
+        setTelegramName(tgInfo.userDisplayName);
+        setProfile((prev) =>
+          prev.userId === 'guest'
+            ? { ...prev, displayName: tgInfo.userDisplayName as string }
+            : prev
+        );
+      }
+      if (tgInfo.prefersDark !== null) {
+        setDarkMode(tgInfo.prefersDark);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
+    applyTelegramThemeColors(darkMode);
   }, [darkMode]);
+
+  useEffect(() => {
+    const tg = getTelegramWebApp();
+    if (!tg?.BackButton) return;
+    const hasOverlay =
+      Boolean(activeQuiz) ||
+      Boolean(activeBookModal) ||
+      Boolean(activeGame) ||
+      searchOpen ||
+      aiTutorOpen ||
+      activeSection !== 'bosh_sahifa';
+
+    const handleBack = () => {
+      if (activeQuiz) {
+        setActiveQuiz(null);
+      } else if (activeBookModal) {
+        setActiveBookModal(null);
+      } else if (activeGame) {
+        setActiveGame(null);
+        setStandaloneGameMode(false);
+      } else if (searchOpen) {
+        setSearchOpen(false);
+      } else if (aiTutorOpen) {
+        setAiTutorOpen(false);
+      } else if (activeSection !== 'bosh_sahifa') {
+        setActiveSection('bosh_sahifa');
+      }
+    };
+
+    if (hasOverlay) {
+      tg.BackButton.show();
+      tg.BackButton.onClick(handleBack);
+    } else {
+      tg.BackButton.hide();
+    }
+    return () => {
+      tg.BackButton?.offClick(handleBack);
+    };
+  }, [activeQuiz, activeBookModal, activeGame, searchOpen, aiTutorOpen, activeSection]);
 
   const loadPublicCatalog = useCallback(async () => {
     const [qList, dqList, bList, fList, gList, lbList] = await Promise.all([
@@ -169,13 +235,17 @@ export function NovaApp() {
           // Keep current state if offline
         }
       } else {
-        setProfile(GUEST_PUBLIC);
+        setProfile(
+          telegramName
+            ? { ...GUEST_PUBLIC, displayName: telegramName }
+            : GUEST_PUBLIC
+        );
         setPrivateProfile(GUEST_PRIVATE);
         setAttempts([]);
       }
     });
     return unsub;
-  }, []);
+  }, [telegramName]);
 
   const isAdminUser =
     Boolean(firebaseUser?.emailVerified) &&

@@ -13,20 +13,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const UPLOADS_ROOT = path.resolve(__dirname, 'uploads');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const UPLOADS_ROOT = IS_SERVERLESS
+  ? path.resolve('/tmp', 'nova-uploads')
+  : path.resolve(__dirname, 'uploads');
 const BOOKS_DIR = path.resolve(UPLOADS_ROOT, 'books');
 const GAMES_DIR = path.resolve(UPLOADS_ROOT, 'games');
 const ADMIN_HASH_FILE = path.resolve(UPLOADS_ROOT, '.admin-auth.json');
 
-fs.mkdirSync(BOOKS_DIR, { recursive: true });
-fs.mkdirSync(GAMES_DIR, { recursive: true });
+function ensureStorageReady() {
+  fs.mkdirSync(BOOKS_DIR, { recursive: true });
+  fs.mkdirSync(GAMES_DIR, { recursive: true });
 
-// Ensure built-in sample HTML5 game exists in uploads/games/nova_bilim_xotira
-const SAMPLE_GAME_DIR = path.resolve(GAMES_DIR, 'nova_bilim_xotira');
-if (!fs.existsSync(path.resolve(SAMPLE_GAME_DIR, 'index.html'))) {
-  fs.mkdirSync(SAMPLE_GAME_DIR, { recursive: true });
-  fs.writeFileSync(
-    path.resolve(SAMPLE_GAME_DIR, 'index.html'),
+  // Ensure built-in sample HTML5 game exists in uploads/games/nova_bilim_xotira
+  const SAMPLE_GAME_DIR = path.resolve(GAMES_DIR, 'nova_bilim_xotira');
+  if (!fs.existsSync(path.resolve(SAMPLE_GAME_DIR, 'index.html'))) {
+    fs.mkdirSync(SAMPLE_GAME_DIR, { recursive: true });
+    fs.writeFileSync(
+      path.resolve(SAMPLE_GAME_DIR, 'index.html'),
     `<!DOCTYPE html>
 <html lang="uz">
 <head>
@@ -125,8 +129,9 @@ if (!fs.existsSync(path.resolve(SAMPLE_GAME_DIR, 'index.html'))) {
 </script>
 </body>
 </html>`,
-    'utf-8'
-  );
+      'utf-8'
+    );
+  }
 }
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -270,7 +275,8 @@ function extractGeminiError(error: unknown): { status: number; message: string }
   };
 }
 
-async function startServer() {
+export function createExpressApp() {
+  ensureStorageReady();
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 
@@ -614,6 +620,591 @@ Qoidalar:
     }
   });
 
+  // --- Telegram Bot & Mini App Integration ---
+  interface TgQuestion {
+    prompt: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }
+
+  const TG_DAILY_BANK: Record<'ona_tili' | 'tarix', TgQuestion> = {
+    ona_tili: {
+      prompt: "📘 Kunlik Ona tili savoli:\nQaysi qatordagi barcha so'zlarda imlo xatosiga yo'l qo'yilmagan?",
+      options: [
+        "muvaffaqiyat, taassurot, mas'uliyat",
+        "muvofaqiyat, taasurot, ma'suliyat",
+        "muvaffaqiyat, ta'surot, mas'uliyat",
+        "muvaffaqqiyat, taassurot, masuliyat",
+      ],
+      correctIndex: 0,
+      explanation:
+        "O'zbek tilining imlo qoidalariga ko'ra «muvaffaqiyat» (ikki f), «taassurot» (ikki s) va «mas'uliyat» (s dan keyin tutuq belgisi) tarzida yoziladi.",
+    },
+    tarix: {
+      prompt: "🏛 Kunlik Tarix savoli:\nMirzo Ulug'bekning mashhur «Ziji jadidi Ko'ragoniy» asari qaysi fanga bag'ishlangan?",
+      options: [
+        'Tibbiyot va kimyo',
+        'Astronomiya va matematika',
+        'Tarix va huquqshunoslik',
+        'Geografiya va meʼmorchilik',
+      ],
+      correctIndex: 1,
+      explanation:
+        "«Ziji jadidi Ko'ragoniy» XV asrda Samarqand rasadxonasida yaratilgan astronomik jadval bo'lib, unda 1018 ta yulduzning koordinatalari aniq keltirilgan.",
+    },
+  };
+
+  const TG_QUIZ_BANK: Record<
+    'ona_tili' | 'tarix' | 'ingliz_tili' | 'sat',
+    { label: string; items: TgQuestion[] }
+  > = {
+    ona_tili: {
+      label: '📘 Ona tili',
+      items: [
+        {
+          prompt: "Qaysi so'zda tovush tushishi hodisasi yuz bergan?",
+          options: ['uyimda', 'shahrimiz', 'kitobingiz', 'maktabgacha'],
+          correctIndex: 1,
+          explanation: "«Shahar» so'ziga -imiz egalik qo'shimchasi qo'shilganda ikkinchi «a» unlisi tushadi: shahrimiz.",
+        },
+        {
+          prompt: "Qaysi qatorda faqat o'zlashma so'zlar berilgan?",
+          options: ['daryo, quyosh, osmon', 'maktab, daftar, qalam', "tog', dala, buloq", "yurak, ko'z, qo'l"],
+          correctIndex: 1,
+          explanation: "«Maktab», «daftar» va «qalam» arab tilidan o'zlashgan so'zlardir.",
+        },
+        {
+          prompt: "«Til — millatning ruhiy ko'zgusi.» Gapda tire qo'yilish sababi nima?",
+          options: [
+            "Undalma ajratilgan",
+            "Ega va kesim bosh kelishikdagi ot bo'lib, bog'lama tushirilgan",
+            "Uyushiq bo'laklar bor",
+            "Kirish so'z ajratilgan",
+          ],
+          correctIndex: 1,
+          explanation: "Ega va ot-kesim orasida -dir bog'lamasi tushib qolganda tire qo'yiladi.",
+        },
+      ],
+    },
+    tarix: {
+      label: '🏛 Tarix',
+      items: [
+        {
+          prompt: "Amir Temur qaysi yili Movarounnahrning oliy hukmdori deb eʼlon qilingan?",
+          options: ['1336-yil', '1365-yil', '1370-yil', '1395-yil'],
+          correctIndex: 2,
+          explanation: "1370-yil aprel oyida Balx qurultoyida Amir Temur Movarounnahr hukmdori deb eʼlon qilindi.",
+        },
+        {
+          prompt: "O'zbekiston Respublikasi qachon BMTga a'zo bo'lgan?",
+          options: ['1991-yil 31-avgust', '1992-yil 2-mart', '1992-yil 8-dekabr', '1994-yil 1-iyul'],
+          correctIndex: 1,
+          explanation: "O'zbekiston 1992-yil 2-mart kuni Birlashgan Millatlar Tashkilotiga to'la huquqli a'zo bo'ldi.",
+        },
+        {
+          prompt: "Yevropada bosma dastgohni XV asr o'rtalarida kim ixtiro qilgan?",
+          options: ['Iogann Gutenberg', 'Leonardo da Vinchi', 'Galileo Galiley', 'Nikolay Kopernik'],
+          correctIndex: 0,
+          explanation: "Nemis ixtirochisi Iogann Gutenberg 1440–1450-yillarda harakatlanuvchi metall harfli bosma dastgohni yaratdi.",
+        },
+      ],
+    },
+    ingliz_tili: {
+      label: '🇬🇧 Ingliz tili',
+      items: [
+        {
+          prompt: "A2–B1: «She ___ to Tashkent twice this year.»",
+          options: ['has been', 'was going', 'is been', 'have gone'],
+          correctIndex: 0,
+          explanation: "«This year» va tajriba ma'nosi bilan Present Perfect («has been») ishlatiladi.",
+        },
+        {
+          prompt: "B2 Inversion: «Hardly ___ the lecture started when the lights went out.»",
+          options: ['had', 'did', 'has', 'was'],
+          correctIndex: 0,
+          explanation: "Inversiya qoidasi: «Hardly + had + S + V3 ... when + Past Simple».",
+        },
+        {
+          prompt: "C1 Vocabulary: Choose the closest synonym to «ubiquitous».",
+          options: ['rare', 'omnipresent (everywhere)', 'temporary', 'ambiguous'],
+          correctIndex: 1,
+          explanation: "«Ubiquitous» — «hamma joyda uchraydigan» (omnipresent) ma'nosini bildiradi.",
+        },
+      ],
+    },
+    sat: {
+      label: '🎓 Digital SAT',
+      items: [
+        {
+          prompt: "SAT Algebra: If 3x - 7 = 14, what is the value of 6x - 5?",
+          options: ['37', '42', '29', '19'],
+          correctIndex: 0,
+          explanation: "3x = 21 → x = 7. Demak, 6(7) - 5 = 42 - 5 = 37.",
+        },
+        {
+          prompt: "SAT Geometry: The sum of interior angles of a triangle is 180°. If two angles are 48° and 67°, what is the third angle?",
+          options: ['55°', '65°', '75°', '85°'],
+          correctIndex: 1,
+          explanation: "180° - (48° + 67°) = 180° - 115° = 65°.",
+        },
+        {
+          prompt: "SAT Grammar: «Neither the students nor the teacher ___ ready for the sudden change.»",
+          options: ['were', 'was', 'are', 'have been'],
+          correctIndex: 1,
+          explanation: "«Neither A nor B» qurilmasida feʼl oʻziga yaqin ega («the teacher» — birlik) bilan moslashadi: «was».",
+        },
+      ],
+    },
+  };
+
+  function resolvePublicAppUrl(req?: Request): string {
+    const rawAppUrl = process.env.APP_URL?.trim();
+    if (rawAppUrl && rawAppUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(rawAppUrl)) {
+      return rawAppUrl.replace(/\/+$/, '');
+    }
+    const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    if (vercelProd) {
+      return `https://${vercelProd.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+    }
+    const vercelUrl = process.env.VERCEL_URL?.trim();
+    if (vercelUrl) {
+      return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+    }
+    if (req) {
+      const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      if (host) return `${proto}://${host}`;
+    }
+    return '';
+  }
+
+  function getTelegramSecret(): string {
+    const explicit = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+    if (explicit) return explicit;
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) return '';
+    return crypto.createHmac('sha256', 'nova-tg-webhook').update(token).digest('hex').slice(0, 32);
+  }
+
+  async function callTelegramApi(method: string, payload?: Record<string, unknown>) {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) {
+      throw new Error('TELEGRAM_BOT_TOKEN sozlanmagan.');
+    }
+    const resp = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+    const json = (await resp.json()) as { ok: boolean; result?: any; description?: string };
+    if (!json.ok) {
+      throw new Error(json.description || `Telegram API xatosi (${method})`);
+    }
+    return json.result;
+  }
+
+  function buildMainMiniAppKeyboard(baseUrl: string) {
+    const isHttps = baseUrl.startsWith('https://');
+    if (isHttps) {
+      return {
+        inline_keyboard: [
+          [{ text: '🚀 NOVA Platformasini ochish', web_app: { url: baseUrl } }],
+          [
+            { text: '📘 Ona tili', web_app: { url: `${baseUrl}/?bolim=ona_tili` } },
+            { text: '🏛 Tarix', web_app: { url: `${baseUrl}/?bolim=tarix` } },
+          ],
+          [
+            { text: '🇬🇧 Ingliz tili', web_app: { url: `${baseUrl}/?bolim=ingliz_tili` } },
+            { text: '🎓 Digital SAT', web_app: { url: `${baseUrl}/?bolim=sat` } },
+          ],
+          [
+            { text: '♟ Shaxmat', web_app: { url: `${baseUrl}/?bolim=shaxmat` } },
+            { text: '🎮 Oʻyinlar', web_app: { url: `${baseUrl}/?bolim=oyinlar` } },
+          ],
+          [
+            { text: '📚 Kunlik savol', callback_data: 'daily:ona_tili' },
+            { text: '🧠 Tezkor test', callback_data: 'menu:tests' },
+          ],
+        ],
+      };
+    }
+    return {
+      inline_keyboard: [
+        [
+          { text: '📚 Kunlik savol (Ona tili)', callback_data: 'daily:ona_tili' },
+          { text: '🏛 Kunlik savol (Tarix)', callback_data: 'daily:tarix' },
+        ],
+        [{ text: '🧠 Tezkor test ishlash', callback_data: 'menu:tests' }],
+      ],
+    };
+  }
+
+  app.get('/api/telegram/status', async (req, res) => {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    const baseUrl = resolvePublicAppUrl(req);
+    if (!token) {
+      res.json({
+        configured: false,
+        botUsername: null,
+        botName: null,
+        webhookUrl: null,
+        webAppUrl: baseUrl || null,
+      });
+      return;
+    }
+    try {
+      const [me, wh] = await Promise.all([
+        callTelegramApi('getMe'),
+        callTelegramApi('getWebhookInfo'),
+      ]);
+      res.json({
+        configured: true,
+        botUsername: me?.username ? `@${me.username}` : null,
+        botName: me?.first_name ?? 'NOVA Bot',
+        webhookUrl: wh?.url || null,
+        webAppUrl: baseUrl || null,
+      });
+    } catch (error) {
+      res.status(502).json({
+        configured: true,
+        error: error instanceof Error ? error.message : 'Telegram bilan aloqa xatosi',
+      });
+    }
+  });
+
+  app.post('/api/telegram/sync-webhook', requireAdminToken, async (req, res) => {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) {
+      res.status(400).json({
+        error: "Serverda TELEGRAM_BOT_TOKEN o'rnatilmagan. @BotFather tokenini Secrets yoki Vercel Environment Variables bo'limiga kiriting.",
+      });
+      return;
+    }
+    const baseUrl = resolvePublicAppUrl(req);
+    if (!baseUrl.startsWith('https://')) {
+      res.status(400).json({
+        error: "Telegram Webhook va Mini App uchun ommaviy HTTPS manzil (masalan, vercel.app yoki Cloud Run URL) talab qilinadi.",
+      });
+      return;
+    }
+    try {
+      const webhookUrl = `${baseUrl}/api/telegram/webhook`;
+      const secret = getTelegramSecret();
+      const me = await callTelegramApi('getMe');
+      await callTelegramApi('setMyCommands', {
+        commands: [
+          { command: 'start', description: "NOVA platformasi va asosiy menyu" },
+          { command: 'sayt', description: "NOVA Mini App'ni ochish" },
+          { command: 'savol', description: "Kunlik Ona tili va Tarix savollari" },
+          { command: 'test', description: "Telegram ichida tezkor test ishlash" },
+          { command: 'yordam', description: "Bot imkoniyatlari haqida ma'lumot" },
+        ],
+      });
+      await callTelegramApi('setChatMenuButton', {
+        menu_button: {
+          type: 'web_app',
+          text: 'NOVA',
+          web_app: { url: baseUrl },
+        },
+      });
+      await callTelegramApi('setWebhook', {
+        url: webhookUrl,
+        secret_token: secret,
+        allowed_updates: ['message', 'callback_query'],
+      });
+      res.json({
+        ok: true,
+        botUsername: me?.username ? `@${me.username}` : null,
+        webhookUrl,
+        webAppUrl: baseUrl,
+      });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Telegram webhookni sozlashda xatolik.",
+      });
+    }
+  });
+
+  app.post('/api/telegram/webhook', async (req, res) => {
+    const expectedSecret = getTelegramSecret();
+    const receivedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    if (expectedSecret && receivedSecret && expectedSecret !== receivedSecret) {
+      res.status(403).json({ error: 'Ruxsat etilmagan Telegram webhook soʻrovi.' });
+      return;
+    }
+
+    const update = req.body ?? {};
+    const baseUrl = resolvePublicAppUrl(req);
+
+    try {
+      if (update.callback_query) {
+        const cq = update.callback_query;
+        const chatId = cq.message?.chat?.id;
+        const messageId = cq.message?.message_id;
+        const data = String(cq.data || '');
+
+        if (!chatId || !messageId) {
+          res.json({ ok: true });
+          return;
+        }
+
+        if (data === 'menu:tests') {
+          await callTelegramApi('answerCallbackQuery', { callback_query_id: cq.id });
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text: "🧠 Qaysi fan bo'yicha tezkor test yechmoqchisiz?\n(Har bir fandan 20 tadan to'liq testlar NOVA Mini App ichida mavjud.)",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: '📘 Ona tili', callback_data: 'quiz:ona_tili:0' },
+                  { text: '🏛 Tarix', callback_data: 'quiz:tarix:0' },
+                ],
+                [
+                  { text: '🇬🇧 Ingliz tili', callback_data: 'quiz:ingliz_tili:0' },
+                  { text: '🎓 Digital SAT', callback_data: 'quiz:sat:0' },
+                ],
+              ],
+            },
+          });
+          res.json({ ok: true });
+          return;
+        }
+
+        if (data.startsWith('daily:')) {
+          const subj = data.split(':')[1] === 'tarix' ? 'tarix' : 'ona_tili';
+          const qItem = TG_DAILY_BANK[subj];
+          await callTelegramApi('answerCallbackQuery', { callback_query_id: cq.id });
+          const optionsText = qItem.options
+            .map((opt, idx) => `${String.fromCharCode(65 + idx)}) ${opt}`)
+            .join('\n');
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text: `${qItem.prompt}\n\n${optionsText}`,
+            reply_markup: {
+              inline_keyboard: [
+                qItem.options.map((_, idx) => ({
+                  text: String.fromCharCode(65 + idx),
+                  callback_data: `ans_daily:${subj}:${idx}`,
+                })),
+              ],
+            },
+          });
+          res.json({ ok: true });
+          return;
+        }
+
+        if (data.startsWith('ans_daily:')) {
+          const [, subjRaw, idxRaw] = data.split(':');
+          const subj = subjRaw === 'tarix' ? 'tarix' : 'ona_tili';
+          const picked = Number(idxRaw);
+          const qItem = TG_DAILY_BANK[subj];
+          const isRight = picked === qItem.correctIndex;
+          const rightLetter = String.fromCharCode(65 + qItem.correctIndex);
+
+          await callTelegramApi('answerCallbackQuery', {
+            callback_query_id: cq.id,
+            text: isRight ? "✅ To'g'ri javob!" : `❌ Noto'g'ri. To'g'ri javob: ${rightLetter}`,
+            show_alert: false,
+          });
+
+          const otherSubj = subj === 'ona_tili' ? 'tarix' : 'ona_tili';
+          const nextRow: any[] = [
+            {
+              text: otherSubj === 'tarix' ? '🏛 Kunlik Tarix savoli' : '📘 Kunlik Ona tili savoli',
+              callback_data: `daily:${otherSubj}`,
+            },
+            { text: '🧠 Tezkor test', callback_data: 'menu:tests' },
+          ];
+          const webRow: any[] = baseUrl.startsWith('https://')
+            ? [[{ text: "🚀 NOVA'da davom ettirish", web_app: { url: baseUrl } }]]
+            : [];
+
+          await callTelegramApi('editMessageText', {
+            chat_id: chatId,
+            message_id: messageId,
+            text: `${qItem.prompt}\n\n${isRight ? "✅ Barakalla! To'g'ri javob berdingiz." : `❌ Siz ${String.fromCharCode(65 + picked)} variantini tanladingiz. To'g'ri javob: ${rightLetter}) ${qItem.options[qItem.correctIndex]}`}\n\n💡 Izoh: ${qItem.explanation}`,
+            reply_markup: {
+              inline_keyboard: [nextRow, ...webRow],
+            },
+          });
+          res.json({ ok: true });
+          return;
+        }
+
+        if (data.startsWith('quiz:')) {
+          const [, subjRaw, qIdxRaw] = data.split(':');
+          const subj = (subjRaw in TG_QUIZ_BANK ? subjRaw : 'ona_tili') as keyof typeof TG_QUIZ_BANK;
+          const bank = TG_QUIZ_BANK[subj];
+          const qIdx = Math.max(0, Number(qIdxRaw) % bank.items.length);
+          const qItem = bank.items[qIdx];
+          await callTelegramApi('answerCallbackQuery', { callback_query_id: cq.id });
+
+          const optionsText = qItem.options
+            .map((opt, idx) => `${String.fromCharCode(65 + idx)}) ${opt}`)
+            .join('\n');
+          await callTelegramApi('sendMessage', {
+            chat_id: chatId,
+            text: `${bank.label} · Savol ${qIdx + 1}/${bank.items.length}\n\n${qItem.prompt}\n\n${optionsText}`,
+            reply_markup: {
+              inline_keyboard: [
+                qItem.options.map((_, idx) => ({
+                  text: String.fromCharCode(65 + idx),
+                  callback_data: `ans_quiz:${subj}:${qIdx}:${idx}`,
+                })),
+              ],
+            },
+          });
+          res.json({ ok: true });
+          return;
+        }
+
+        if (data.startsWith('ans_quiz:')) {
+          const [, subjRaw, qIdxRaw, optRaw] = data.split(':');
+          const subj = (subjRaw in TG_QUIZ_BANK ? subjRaw : 'ona_tili') as keyof typeof TG_QUIZ_BANK;
+          const bank = TG_QUIZ_BANK[subj];
+          const qIdx = Math.max(0, Number(qIdxRaw) % bank.items.length);
+          const picked = Number(optRaw);
+          const qItem = bank.items[qIdx];
+          const isRight = picked === qItem.correctIndex;
+          const rightLetter = String.fromCharCode(65 + qItem.correctIndex);
+
+          await callTelegramApi('answerCallbackQuery', {
+            callback_query_id: cq.id,
+            text: isRight ? "✅ To'g'ri!" : `❌ To'g'ri javob: ${rightLetter}`,
+          });
+
+          const nextIdx = qIdx + 1;
+          const rows: any[][] = [];
+          if (nextIdx < bank.items.length) {
+            rows.push([{ text: 'Keyingi savol ➡️', callback_data: `quiz:${subj}:${nextIdx}` }]);
+          } else {
+            rows.push([{ text: '🔄 Boshqa fan tanlash', callback_data: 'menu:tests' }]);
+          }
+          if (baseUrl.startsWith('https://')) {
+            rows.push([
+              {
+                text: `🚀 ${bank.label}: barcha 20 ta testni ochish`,
+                web_app: { url: `${baseUrl}/?bolim=${subj}` },
+              },
+            ]);
+          }
+
+          await callTelegramApi('editMessageText', {
+            chat_id: chatId,
+            message_id: messageId,
+            text: `${bank.label} · Savol ${qIdx + 1}/${bank.items.length}\n\n${qItem.prompt}\n\n${isRight ? "✅ To'g'ri javob!" : `❌ Siz ${String.fromCharCode(65 + picked)} variantini tanladingiz. To'g'ri javob: ${rightLetter}) ${qItem.options[qItem.correctIndex]}`}\n\n💡 Izoh: ${qItem.explanation}`,
+            reply_markup: { inline_keyboard: rows },
+          });
+          res.json({ ok: true });
+          return;
+        }
+      }
+
+      const msg = update.message;
+      const chatId = msg?.chat?.id;
+      const text = typeof msg?.text === 'string' ? msg.text.trim() : '';
+      if (!chatId || !text) {
+        res.json({ ok: true });
+        return;
+      }
+
+      const firstName = msg.from?.first_name ? `, ${msg.from.first_name}` : '';
+
+      if (text.startsWith('/start') || text.startsWith('/sayt') || text.startsWith('/app')) {
+        await callTelegramApi('sendMessage', {
+          chat_id: chatId,
+          text: `Assalomu alaykum${firstName}! 👋\n\n**NOVA — Bilim sari yangi olam!** ta'lim platformasining rasmiy Telegram botiga xush kelibsiz.\n\nBu yerda siz:\n• 📘 Ona tili, 🏛 Tarix, 🇬🇧 Ingliz tili va 🎓 SAT bo'yicha 80 ta testni yechishingiz,\n• 📚 7–11-sinflar PDF tarix qo'llanmalarini o'qishingiz,\n• ♟ Shaxmat va 🎮 20+ o'yinlarni o'ynashingiz,\n• 🤖 Menga istalgan savol yozib, **AI Ustoz**dan javob olishingiz mumkin!\n\nQuyidagi tugmalardan birini tanlang:`,
+          parse_mode: 'Markdown',
+          reply_markup: buildMainMiniAppKeyboard(baseUrl),
+        });
+        res.json({ ok: true });
+        return;
+      }
+
+      if (text.startsWith('/savol')) {
+        await callTelegramApi('sendMessage', {
+          chat_id: chatId,
+          text: "📚 Bugungi kunlik savol yo'nalishini tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '📘 Kunlik Ona tili', callback_data: 'daily:ona_tili' },
+                { text: '🏛 Kunlik Tarix', callback_data: 'daily:tarix' },
+              ],
+            ],
+          },
+        });
+        res.json({ ok: true });
+        return;
+      }
+
+      if (text.startsWith('/test')) {
+        await callTelegramApi('sendMessage', {
+          chat_id: chatId,
+          text: "🧠 Qaysi fan bo'yicha tezkor test yechmoqchisiz?",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '📘 Ona tili', callback_data: 'quiz:ona_tili:0' },
+                { text: '🏛 Tarix', callback_data: 'quiz:tarix:0' },
+              ],
+              [
+                { text: '🇬🇧 Ingliz tili', callback_data: 'quiz:ingliz_tili:0' },
+                { text: '🎓 Digital SAT', callback_data: 'quiz:sat:0' },
+              ],
+            ],
+          },
+        });
+        res.json({ ok: true });
+        return;
+      }
+
+      if (text.startsWith('/yordam') || text.startsWith('/help')) {
+        await callTelegramApi('sendMessage', {
+          chat_id: chatId,
+          text: "📌 **NOVA Bot buyruqlari:**\n/start — Asosiy menyu va Mini App\n/sayt — To'liq NOVA platformasini ochish\n/savol — Kunlik Ona tili va Tarix savollari\n/test — Telegram chatda tezkor test ishlash\n\nShuningdek, istalgan o'quv savolingizni oddiy xabar sifatida yozsangiz, **NOVA AI Ustoz** o'zbek tilida javob beradi!",
+          parse_mode: 'Markdown',
+          reply_markup: buildMainMiniAppKeyboard(baseUrl),
+        });
+        res.json({ ok: true });
+        return;
+      }
+
+      // Plain text -> NOVA AI Ustoz powered by Gemini
+      await callTelegramApi('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+      let replyText = '';
+      try {
+        const ai = getAiClient();
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: text,
+          config: {
+            systemInstruction:
+              "Sen NOVA ta'lim platformasining Telegram botidagi professional o'zbek tilidagi o'qituvchi ('NOVA AI Ustoz')san. Faqat o'zbek tilida (ingliz tili va SAT misollaridan tashqari), aniq, lo'nda va o'quvchiga foydali tarzda javob ber.",
+          },
+        });
+        replyText = response.text?.trim() || "Savolingiz bo'yicha javob tayyorlab bo'lmadi, qayta urinib ko'ring.";
+      } catch {
+        replyText =
+          "Hozircha AI Ustoz xizmatiga ulanib bo'lmadi. Birozdan so'ng urinib ko'ring yoki quyidagi tugma orqali NOVA Mini App'da testlarni ishlang:";
+      }
+
+      const webKeyboard = baseUrl.startsWith('https://')
+        ? { inline_keyboard: [[{ text: '🚀 NOVA Platformasini ochish', web_app: { url: baseUrl } }]] }
+        : undefined;
+
+      await callTelegramApi('sendMessage', {
+        chat_id: chatId,
+        text: `🤖 NOVA AI Ustoz:\n\n${replyText.slice(0, 3800)}`,
+        reply_markup: webKeyboard,
+      });
+    } catch (err) {
+      console.error('Telegram webhook handling error:', err);
+    }
+    res.json({ ok: true });
+  });
+
   // --- Online Chess Room Architecture Routes ---
   app.post('/api/chess/rooms', (req, res) => {
     const code = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -655,6 +1246,12 @@ Qoidalar:
     res.json(room);
   });
 
+  return app;
+}
+
+export async function startServer() {
+  const app = createExpressApp();
+
   // --- Vite / Static Serving ---
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -676,4 +1273,6 @@ Qoidalar:
   });
 }
 
-startServer();
+if (!IS_SERVERLESS) {
+  startServer();
+}
